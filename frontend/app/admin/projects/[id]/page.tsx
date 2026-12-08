@@ -4,6 +4,7 @@ import { useAdminProject } from '@/features/project/model/useProjects';
 import { probabilityLabel, probabilityColor } from '@/features/project/config/probability';
 import { ProjectMonthlyBreakdown } from '@/features/project/ui/ProjectMonthlyBreakdown';
 import { Button } from '@/shared/ui/Button';
+import { EditProjectButton, EditWorkItemsButton } from '@/widgets/project-editor/ui/ProjectEditor';
 import Link from 'next/link';
 import { use } from 'react';
 
@@ -22,6 +23,12 @@ export default function AdminProjectDetailPage({ params }: { params: Promise<{ i
         <h2 className="text-xl font-semibold text-gray-900">
           {projectLoading ? '読み込み中...' : project?.project_name}
         </h2>
+        {project && (
+          <div className="ml-auto flex gap-2">
+            <EditWorkItemsButton projectId={projectId} />
+            <EditProjectButton projectId={projectId} />
+          </div>
+        )}
       </div>
 
       {!projectLoading && project && (

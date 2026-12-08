@@ -36,6 +36,12 @@ export function Header() {
                 >
                   ユーザー管理
                 </Link>
+                <Link
+                  href="/admin/masters"
+                  className={`${pathname.startsWith('/admin/masters') ? 'text-white font-semibold underline underline-offset-4' : 'text-blue-100 hover:text-white'} transition-colors`}
+                >
+                  マスタ管理
+                </Link>
               </>
             )}
           </nav>

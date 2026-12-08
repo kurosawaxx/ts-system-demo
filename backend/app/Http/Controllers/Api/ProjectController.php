@@ -18,7 +18,8 @@ class ProjectController extends Controller
 
         $projects = Project::whereHas('users', fn ($q) => $q->where('user_id', $user->id))
             ->with(['users:id,name'])
-            ->select(['id', 'ts_project_code', 'project_name', 'client_name', 'probability', 'billing_month', 'work_status', 'start_month', 'end_month'])
+            // client_name はマスタ(clients)から返す仮想属性なので、参照用の client_id を読み込む。
+            ->select(['id', 'ts_project_code', 'project_name', 'client_id', 'probability', 'billing_month', 'work_status', 'start_month', 'end_month'])
             ->when($request->billing_month_from, fn ($q, $v) => $q->where('billing_month', '>=', $v . '-01'))
             ->when($request->billing_month_to, fn ($q, $v) => $q->where('billing_month', '<=', Carbon::parse($v . '-01')->endOfMonth()->format('Y-m-d')))
             ->orderByDesc('billing_month')

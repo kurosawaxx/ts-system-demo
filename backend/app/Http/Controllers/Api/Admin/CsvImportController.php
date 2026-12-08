@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Position;
 use App\Models\Project;
 use App\Models\ProjectWorkItem;
 use App\Models\User;
@@ -35,9 +36,15 @@ class CsvImportController extends Controller
         $skipped           = 0;
         $workItemSaved     = 0;
         $errors            = [];
-        $userIdsByName     = User::pluck('id', 'name');
-        $dayCostsByName    = User::pluck('day_cost', 'name');
+        // 作業者名の全角・半角スペースの違い(例:「鈴木　一郎」と「鈴木 一郎」)で社員と一致しなくならないよう、
+        // 突き合わせは空白をそろえた名前で行う。
+        $users             = User::get(['id', 'name', 'day_cost']);
+        $userIdsByName     = $users->mapWithKeys(fn (User $u) => [User::normalizeName($u->name) => $u->id]);
+        $dayCostsByName    = $users->mapWithKeys(fn (User $u) => [User::normalizeName($u->name) => $u->day_cost]);
         $assigneeIdsByProject = [];
+        // 担当者の無い明細(「件名_システム_日付」)で、ポジション名を担当者と読み違えないための名前の一覧。
+        // ファイルの途中で初めて出てきたポジションも、以降の行で判定できるよう parseWorkItem が追記する。
+        $positionNames     = Position::pluck('name')->flip()->all();
 
         // 1案件につき複数行(担当者×月)が存在するため、案件全体の「直接外注費(計画)」は
         // 同一プロジェクトコードを持つ全行の合計値とする(1行ずつの値で単純上書きすると
@@ -90,9 +97,10 @@ class CsvImportController extends Controller
                     $created++;
                 }
 
-                $workItem = $this->parseWorkItem($sheet, $row, $data['project_name']);
+                $workItem = $this->parseWorkItem($sheet, $row, $data['project_name'], $positionNames);
                 if ($workItem !== null) {
-                    $workItem['user_id'] = $userIdsByName[$workItem['assignee_name']] ?? null;
+                    $assigneeKey = User::normalizeName($workItem['assignee_name']);
+                    $workItem['user_id'] = $userIdsByName[$assigneeKey] ?? null;
 
                     $item = ProjectWorkItem::firstOrNew([
                         'project_id'    => $project->id,
@@ -108,7 +116,7 @@ class CsvImportController extends Controller
                     // 単価は最初に取り込んだ時点の値で固定する(再インポートで過去の人日換算が動かないように)。
                     // 担当者が特定できない明細や単価未設定のユーザーはNULLのままにし、読み出し時に現在値へフォールバックさせる。
                     if ($item->day_cost === null) {
-                        $rate = (float) ($dayCostsByName[$workItem['assignee_name']] ?? 0);
+                        $rate = (float) ($dayCostsByName[$assigneeKey] ?? 0);
                         $item->day_cost = $rate > 0 ? $rate : null;
                     }
 
@@ -167,8 +175,14 @@ class CsvImportController extends Controller
      * [作業月, 作業者名, ポジション名] の3要素を取り、それより前(打ち切られたプロジェクト名)は破棄する。
      * 末尾から2要素しか無い場合(例: "SSL費用_20250301")は担当者不明の費用明細とみなし、
      * ポジション名側の1要素を明細名としてassignee_nameに入れる(担当者無しのためuser_idはnullのまま)。
+     * 担当者が書かれていない明細(例: "月次運用保守対応(8月分)_システム_20260801")は、末尾から読むと
+     * ポジション名が作業者名に、件名がポジション名に入ってしまう。作業者名の位置にポジションマスタの名前が
+     * 来たときはこの形とみなし、2要素の費用明細と同じく件名を assignee_name に入れる。
+     * 既存データの同じ読み違いは 2026_12_08_042047_fix_misparsed_work_item_positions で直している(判定は同じ)。
+     *
+     * @param  array<string, int>  $positionNames  ポジション名をキーにした配列。読めたポジション名を追記する
      */
-    private function parseWorkItem($sheet, int $row, string $projectName): ?array
+    private function parseWorkItem($sheet, int $row, string $projectName, array &$positionNames): ?array
     {
         $c      = fn(int $col) => $sheet->getCell(Coordinate::stringFromColumnIndex($col) . $row);
         $detail = $this->str($c(11));
@@ -192,6 +206,15 @@ class CsvImportController extends Controller
         } else {
             $assigneeName = array_pop($parts);
             $positionName = array_pop($parts);
+
+            if (isset($positionNames[trim($assigneeName)])) {
+                // 担当者の無い明細。作業者名の位置にあるのがポジション、その手前が件名。
+                [$positionName, $assigneeName] = [$assigneeName, $positionName];
+            }
+        }
+
+        if ($positionName !== null && trim($positionName) !== '') {
+            $positionNames[trim($positionName)] = true;
         }
 
         if ($assigneeName === '') {

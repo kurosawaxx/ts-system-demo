@@ -1,5 +1,13 @@
 import apiClient from '@/shared/api/client';
-import type { ImportResult, Project, User } from '@/shared/types';
+import type {
+  ImportResult,
+  Project,
+  ProjectEditValues,
+  ProjectSavePayload,
+  ProjectWorkItem,
+  User,
+  WorkItemSavePayload,
+} from '@/shared/types';
 
 export interface ProjectUsersHoursMonth {
   actual_hours: number;
@@ -75,37 +83,71 @@ export function useMyProjects(filters?: MyProjectListFilters) {
   });
 }
 
-type ProjectPayload = {
-  project_name: string;
-  ts_project_code?: string;
-  client_name?: string;
-  account_director?: string;
-  sales_rep?: string;
-  ts_created_date?: string;
-  billing_month?: string;
-  amount?: number;
-  gross_profit_plan?: number;
-  gross_profit_actual?: number;
-  direct_outsourcing_cost_plan?: number;
-  internal_hours_plan?: number;
-  internal_hours_input?: number;
-  billing_confirmed?: boolean;
-  billing_pd_confirmed?: boolean;
-  probability?: string;
-  start_month?: string;
-  end_month?: string;
-  // 既存フィールド（後方互換）
-  currency?: string;
-  acceptance_month?: string;
-  work_status?: string;
-  notes?: string;
-};
+// 作成・編集フォーム用の今の値。粗利を含む詳細(show)は管理者のみなので、編集用の口を分けている。
+export function useProjectEditValues(id: number | null) {
+  return useQuery<ProjectEditValues>({
+    queryKey: [...ADMIN_PROJECTS_KEY, id, 'edit'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ProjectEditValues>(`/admin/projects/${id}/edit`);
+      return data;
+    },
+    enabled: id !== null,
+  });
+}
+
+export function useCreateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: ProjectSavePayload) => {
+      const { data } = await apiClient.post<Project>('/admin/projects', payload);
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ADMIN_PROJECTS_KEY }),
+  });
+}
 
 export function useUpdateProject(id: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: Partial<ProjectPayload>) =>
-      apiClient.put<Project>(`/admin/projects/${id}`, payload),
+    mutationFn: async (payload: Partial<ProjectSavePayload>) => {
+      const { data } = await apiClient.put<Project>(`/admin/projects/${id}`, payload);
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ADMIN_PROJECTS_KEY }),
+  });
+}
+
+const workItemsKey = (projectId: number) => [...ADMIN_PROJECTS_KEY, projectId, 'work-items'] as const;
+
+export function useWorkItems(projectId: number) {
+  return useQuery<ProjectWorkItem[]>({
+    queryKey: workItemsKey(projectId),
+    queryFn: async () => {
+      const { data } = await apiClient.get<ProjectWorkItem[]>(`/admin/projects/${projectId}/work-items`);
+      return data;
+    },
+  });
+}
+
+// 明細を変えると直接外注費(計画)と案件メンバーも変わるので、案件系のキャッシュをまとめて捨てる。
+export function useSaveWorkItem(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, payload }: { id: number | null; payload: WorkItemSavePayload }) => {
+      const url = `/admin/projects/${projectId}/work-items`;
+      const { data } = id === null
+        ? await apiClient.post<ProjectWorkItem>(url, payload)
+        : await apiClient.put<ProjectWorkItem>(`${url}/${id}`, payload);
+      return data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ADMIN_PROJECTS_KEY }),
+  });
+}
+
+export function useDeleteWorkItem(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiClient.delete(`/admin/projects/${projectId}/work-items/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ADMIN_PROJECTS_KEY }),
   });
 }

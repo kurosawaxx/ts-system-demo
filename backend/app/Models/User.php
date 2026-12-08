@@ -49,4 +49,12 @@ class User extends Authenticatable
     {
         return $this->role === 'director';
     }
+
+    /**
+     * 名前の突き合わせ用に空白をそろえる。全角スペースを半角にし、連続する空白を1つにまとめ、前後の空白を除く。
+     */
+    public static function normalizeName(string $name): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', str_replace('　', ' ', $name)));
+    }
 }

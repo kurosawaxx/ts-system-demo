@@ -4,11 +4,12 @@ import { useAuth } from '@/features/auth/model/auth-context';
 import { WorkHourCalendar } from '@/features/work-hour/ui/WorkHourCalendar';
 import { ProjectMonthlyBreakdown } from '@/features/project/ui/ProjectMonthlyBreakdown';
 import { Header } from '@/widgets/header/ui/Header';
+import { EditProjectButton, EditWorkItemsButton } from '@/widgets/project-editor/ui/ProjectEditor';
 import { Button } from '@/shared/ui/Button';
 import apiClient from '@/shared/api/client';
 import type { Project } from '@/shared/types';
 import Link from 'next/link';
-import { use, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 function formatYM(date: Date): string {
@@ -26,10 +27,15 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
     if (!authLoading && !user) router.replace('/signin');
   }, [user, authLoading, router]);
 
+  // 案件の編集後に見出し(案件名・取引先)を取り直せるよう、取得処理を関数にしている。
+  const loadProject = useCallback(() => {
+    apiClient.get<Project>(`/projects/${id}`).then(r => setProject(r.data)).catch(() => router.replace('/dashboard'));
+  }, [id, router]);
+
   useEffect(() => {
     if (!user) return;
-    apiClient.get<Project>(`/projects/${id}`).then(r => setProject(r.data)).catch(() => router.replace('/dashboard'));
-  }, [id, user, router]);
+    loadProject();
+  }, [user, loadProject]);
 
   const prevMonth = () => {
     const [y, m] = month.split('-').map(Number);
@@ -57,9 +63,17 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         </div>
 
         {project && (
-          <div className="mb-6">
-            <h2 className="text-xl font-semibold text-gray-900">{project.project_name}</h2>
-            {project.client_name && <p className="text-sm text-gray-500 mt-1">{project.client_name}</p>}
+          <div className="mb-6 flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-semibold text-gray-900">{project.project_name}</h2>
+              {project.client_name && <p className="text-sm text-gray-500 mt-1">{project.client_name}</p>}
+            </div>
+            {user.role === 'director' && (
+              <div className="flex shrink-0 gap-2">
+                <EditWorkItemsButton projectId={project.id} />
+                <EditProjectButton projectId={project.id} onSaved={loadProject} />
+              </div>
+            )}
           </div>
         )}
 

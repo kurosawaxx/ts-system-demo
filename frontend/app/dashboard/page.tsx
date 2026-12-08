@@ -14,6 +14,7 @@ import { MyWorkHourCalendar } from '@/features/work-hour/ui/MyWorkHourCalendar';
 import { Button } from '@/shared/ui/Button';
 import { FilterIcon } from '@/shared/ui/Icon';
 import { TableSkeleton } from '@/shared/ui/Skeleton';
+import { NewProjectButton } from '@/widgets/project-editor/ui/ProjectEditor';
 import type { Project } from '@/shared/types';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -52,6 +53,7 @@ function DirectorDashboard() {
     <div className="h-full flex flex-col relative">
       <div className="mb-4 flex items-center justify-between py-1">
         <h2 className="text-xl font-semibold text-gray-900">案件一覧</h2>
+        <NewProjectButton onCreated={project => router.push(`/projects/${project.id}`)} />
       </div>
 
       <ProjectsTable

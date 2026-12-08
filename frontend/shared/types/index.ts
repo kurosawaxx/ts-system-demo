@@ -59,6 +59,78 @@ export interface Project {
   margin?: number;
 }
 
+// 取引先・ポジションのマスタ。一覧APIは使用件数(使用中は削除できない)も返す。
+export interface ClientMaster {
+  id: number;
+  name: string;
+  projects_count?: number;
+}
+
+export interface PositionMaster {
+  id: number;
+  name: string;
+  work_items_count?: number;
+}
+
+// 案件の編集フォームに入れる今の値(GET /admin/projects/{id}/edit)。粗利・粗利率は含まない。
+// アカウントディレクターは名前で保存されているため、選択状態にできるよう社員IDも返る。
+export interface ProjectEditValues {
+  id: number;
+  ts_project_code: string | null;
+  project_name: string;
+  client_id: number | null;
+  client_name: string | null;
+  account_director: string | null;
+  account_director_id: number | null;
+  ts_created_date: string | null;
+  amount: string | number | null;
+  probability: Probability;
+  billing_month: string | null;
+  start_month: string | null;
+  end_month: string | null;
+  work_status: WorkStatus;
+  notes: string | null;
+  direct_outsourcing_cost_plan: string | number | null;
+}
+
+// 案件の作成・更新で送る値。直接外注費(計画)は作業明細から計算するので送らない。
+export interface ProjectSavePayload {
+  project_name: string;
+  ts_project_code: string | null;
+  client_id: number | null;
+  account_director_id: number | null;
+  ts_created_date: string | null;
+  amount: number;
+  probability: Probability;
+  billing_month: string | null;
+  start_month: string | null;
+  end_month: string | null;
+  work_status: WorkStatus;
+  notes: string | null;
+}
+
+// 作業明細(案件×担当者×月の計画)。社員以外の担当者は user_id が null で名前だけを持つ。
+export interface ProjectWorkItem {
+  id: number;
+  project_id: number;
+  user_id: number | null;
+  position_id: number | null;
+  position_name: string | null;
+  assignee_name: string;
+  work_month: string;
+  planned_cost: string | number;
+  day_cost: string | number | null;
+  user?: Pick<User, 'id' | 'name' | 'is_active'> | null;
+}
+
+export interface WorkItemSavePayload {
+  user_id: number | null;
+  assignee_name: string | null;
+  position_id: number | null;
+  work_month: string;
+  planned_cost: number;
+}
+
 export interface ImportResult {
   message: string;
   created: number;

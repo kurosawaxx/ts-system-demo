@@ -46,13 +46,72 @@ class ProjectController extends Controller
         return response()->json($project);
     }
 
+    /**
+     * 案件を画面から新規作成する(TS解約に向けて、インポート以外でも案件を登録できるようにするため)。
+     * 直接外注費(計画)は作業明細の計画額から計算するので、ここでは受け付けない。
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $this->validateProject($request, null);
+
+        $project = Project::create($data);
+
+        return response()->json($project->load('users:id,name'), 201);
+    }
+
+    /**
+     * 編集フォームに入れる今の値を返す。粗利・粗利率は含めない(ディレクターにも使わせるため)。
+     * アカウントディレクターは名前で保存しているので、フォームで選択状態にできるよう社員のIDも添える。
+     */
+    public function edit(Project $project): JsonResponse
+    {
+        $accountDirectorId = $project->account_director
+            ? User::where('name', $project->account_director)->value('id')
+            : null;
+
+        return response()->json([
+            ...$project->only([
+                'id', 'ts_project_code', 'ts_job_id', 'project_name', 'client_id', 'client_name',
+                'account_director', 'currency', 'amount', 'probability',
+                'billing_month', 'acceptance_month', 'start_month', 'end_month',
+                'work_status', 'notes', 'direct_outsourcing_cost_plan',
+            ]),
+            'ts_created_date' => $project->ts_created_date?->format('Y-m-d'),
+            'start_month' => $project->start_month?->format('Y-m-d'),
+            'end_month' => $project->end_month?->format('Y-m-d'),
+            'billing_month' => $project->billing_month?->format('Y-m'),
+            'acceptance_month' => $project->acceptance_month?->format('Y-m'),
+            'account_director_id' => $accountDirectorId,
+        ]);
+    }
+
     public function update(Request $request, Project $project): JsonResponse
     {
+        $data = $this->validateProject($request, $project);
+
+        $project->update($data);
+
+        return response()->json($project->load('users:id,name'));
+    }
+
+    /**
+     * 作成・更新で共通の入力チェック。更新時は送られてきた項目だけを変更する。
+     * アカウントディレクターは表記ゆれで絞り込みから漏れないよう社員一覧から選ばせ、IDを名前に置き換えて保存する
+     * (絞り込みは projects.account_director の名前で突き合わせているため)。
+     */
+    private function validateProject(Request $request, ?Project $project): array
+    {
+        $sometimes = $project ? 'sometimes|' : '';
+
         $data = $request->validate([
-            'project_name' => 'sometimes|string|max:255',
-            'client_name' => 'nullable|string|max:255',
-            'ts_project_code' => "nullable|string|max:50|unique:projects,ts_project_code,{$project->id}",
+            'project_name' => $sometimes.'required|string|max:255',
+            // プロジェクトコードの採番ルールはディレクターが決めて手入力する。システムは重複だけを弾く。
+            // unique ルールは論理削除済みの案件も対象にする(DBの一意制約も削除済みの行を含むため)。
+            'ts_project_code' => 'nullable|string|max:20|unique:projects,ts_project_code'.($project ? ",{$project->id}" : ''),
             'ts_job_id' => 'nullable|string|max:60',
+            'client_id' => 'nullable|integer|exists:clients,id',
+            'account_director_id' => 'nullable|integer|exists:users,id',
+            'ts_created_date' => 'nullable|date_format:Y-m-d',
             'currency' => 'sometimes|string|max:10',
             'amount' => 'sometimes|numeric|min:0',
             'probability' => 'sometimes|in:won,lost,pending',
@@ -62,6 +121,10 @@ class ProjectController extends Controller
             'end_month' => 'nullable|date_format:Y-m-d',
             'work_status' => 'sometimes|in:in_progress,completed',
             'notes' => 'nullable|string',
+        ], [
+            'project_name.required' => '案件名を入力してください。',
+            'ts_project_code.unique' => 'このプロジェクトコードは既に使われています。',
+            'ts_project_code.max' => 'プロジェクトコードは20文字以内で入力してください。',
         ]);
 
         foreach (['billing_month', 'acceptance_month'] as $field) {
@@ -70,9 +133,12 @@ class ProjectController extends Controller
             }
         }
 
-        $project->update($data);
+        if (array_key_exists('account_director_id', $data)) {
+            $data['account_director'] = $data['account_director_id'] ? User::find($data['account_director_id'])->name : null;
+            unset($data['account_director_id']);
+        }
 
-        return response()->json($project->load('users:id,name'));
+        return $data;
     }
 
     public function destroy(Project $project): JsonResponse

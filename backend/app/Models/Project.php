@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -12,8 +13,16 @@ class Project extends Model
 {
     use HasFactory, SoftDeletes;
 
+    // 取引先はマスタ(clients)をIDで参照する。画面やインポートは従来どおり client_name で読み書きできるよう、
+    // client_name を仮想属性として返す(一覧で毎行問い合わせないよう取引先は常に一緒に読み込む)。
+    protected $with = ['client'];
+
+    protected $appends = ['client_name'];
+
+    protected $hidden = ['client'];
+
     protected $fillable = [
-        'ts_project_code', 'ts_job_id', 'client_name', 'project_name',
+        'ts_project_code', 'ts_job_id', 'client_id', 'client_name', 'project_name',
         'account_director', 'sales_rep', 'ts_created_date',
         'currency', 'amount',
         'gross_profit_plan', 'gross_profit_actual', 'direct_outsourcing_cost_plan',
@@ -26,6 +35,7 @@ class Project extends Model
     protected function casts(): array
     {
         return [
+            'client_id' => 'integer',
             'amount' => 'decimal:2',
             'gross_profit_plan' => 'decimal:2',
             'gross_profit_actual' => 'decimal:2',
@@ -43,6 +53,31 @@ class Project extends Model
         ];
     }
 
+    public function client()
+    {
+        return $this->belongsTo(Client::class);
+    }
+
+    /**
+     * 取引先名。読むときはマスタの名前、書くときは名前からマスタを引いて(無ければ追加して) client_id に入れる。
+     */
+    protected function clientName(): Attribute
+    {
+        return Attribute::make(
+            get: function (): ?string {
+                if ($this->client_id === null) {
+                    return null;
+                }
+
+                // client_id を書き換えた直後は読み込み済みの取引先が古いので、IDが一致するときだけ使う。
+                $client = $this->relationLoaded('client') ? $this->client : null;
+
+                return $client?->id === $this->client_id ? $client->name : Client::find($this->client_id)?->name;
+            },
+            set: fn (?string $value) => ['client_id' => Client::idForName($value)],
+        );
+    }
+
     public function users()
     {
         return $this->belongsToMany(User::class)->withTimestamps();
@@ -51,6 +86,20 @@ class Project extends Model
     public function workHours()
     {
         return $this->hasMany(WorkHour::class);
+    }
+
+    public function workItems()
+    {
+        return $this->hasMany(ProjectWorkItem::class);
+    }
+
+    /**
+     * 直接外注費(計画)を作業明細の計画額の合計で更新する。インポートと同じ計算にそろえるため、手入力では直接入力させない。
+     */
+    public function recalculateDirectOutsourcingCostPlan(): void
+    {
+        $this->direct_outsourcing_cost_plan = (float) $this->workItems()->sum('planned_cost');
+        $this->save();
     }
 
     private static function costSubquery(): string

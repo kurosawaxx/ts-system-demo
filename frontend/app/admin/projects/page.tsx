@@ -8,6 +8,7 @@ import { ProjectsTable, getCellText } from '@/features/project/ui/ProjectsTable'
 import { ProjectFilterModal } from '@/features/project/ui/ProjectFilterModal';
 import { ExcelImportButton } from '@/features/csv-import/ui/ExcelImportButton';
 import { ExcelExportButton } from '@/features/csv-export/ui/ExcelExportButton';
+import { NewProjectButton } from '@/widgets/project-editor/ui/ProjectEditor';
 import { Button } from '@/shared/ui/Button';
 import { formatUserName } from '@/shared/lib/userLabel';
 import { FilterIcon } from '@/shared/ui/Icon';
@@ -107,6 +108,7 @@ export default function AdminProjectsPage() {
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-xl font-semibold text-gray-900">案件管理</h2>
         <div className="flex gap-2">
+          <NewProjectButton onCreated={project => router.push(`/admin/projects/${project.id}`)} />
           <ExcelImportButton />
           <ExcelExportButton
             rows={exportRows}
